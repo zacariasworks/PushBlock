@@ -216,12 +216,12 @@
       box.textContent = 'Error: ' + (e.message || 'could not load a script') + (e.lineno ? ' (line ' + e.lineno + ')' : '');
     }, true);
   </script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="vendor/three.min.js"></script>
   <script>
     if (!window.THREE) {
       const box = document.getElementById('error');
       box.hidden = false;
-      box.textContent = 'Could not load Three.js. Check your internet connection.';
+      box.textContent = 'Could not load vendor/three.min.js.';
     }
   </script>
   <script src="level.js"></script>

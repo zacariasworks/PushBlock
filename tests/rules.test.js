@@ -1,0 +1,100 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { parseRoom, step, inputFromChar } = require('../rules.js');
+
+const R = { dir: 1, pull: false }, L = { dir: -1, pull: false };
+const RP = { dir: 1, pull: true }, WAIT = { dir: 0, pull: false };
+const run = (map, inputs) => inputs.reduce((s, i) => step(s, i).state, parseRoom(map));
+
+test('parseRoom reads size, robots, exits and walls', () => {
+  const s = parseRoom(['........', '12....OO', '########']);
+  assert.equal(s.w, 8); assert.equal(s.h, 3);
+  assert.deepEqual(s.robots.bump, { x: 0, y: 1, alive: true });
+  assert.deepEqual(s.robots.tug, { x: 1, y: 1, alive: true });
+  assert.deepEqual(s.exits, [{ x: 6, y: 1 }, { x: 7, y: 1 }]);
+  assert.equal(s.cells[0], '#');
+  assert.equal(s.status, 'playing');
+});
+
+test('parseRoom rejects a room without two exits', () => {
+  assert.throws(() => parseRoom(['12.O', '####']));
+});
+
+test('both robots move right, the front one first', () => {
+  const r = step(parseRoom(['........', '12....OO', '########']), R);
+  assert.deepEqual([r.state.robots.bump.x, r.state.robots.tug.x], [1, 2]);
+  assert.equal(r.moved, true);
+});
+
+test('a two tile wall stops one robot while the other walks on', () => {
+  const map = ['..#.....', '1.#.2.OO', '########'];
+  const r = step(run(map, [R]), R);
+  assert.deepEqual(r.state.robots.bump, { x: 1, y: 1, alive: true });
+  assert.equal(r.state.robots.tug.x, 6);
+  assert.ok(r.events.some(e => e.type === 'blocked' && e.who === 'bump'));
+});
+
+test('a robot climbs a step one tile high', () => {
+  const s = run(['........', '1.#..2OO', '########'], [R, R]);
+  assert.deepEqual([s.robots.bump.x, s.robots.bump.y], [2, 2]);
+});
+
+test('Bump pushes a crate and push wins over climb', () => {
+  const r = step(parseRoom(['........', '1B...2OO', '########']), R);
+  assert.deepEqual([r.state.robots.bump.x, r.state.robots.bump.y], [1, 1]);
+  assert.deepEqual(r.state.crates[0], { id: 0, x: 2, y: 1 });
+  assert.ok(r.events.some(e => e.type === 'push' && e.crate === 0 && e.to.x === 2));
+});
+
+test('Bump climbs a crate that cannot move', () => {
+  const s = run(['........', '1BB..2OO', '########'], [R]);
+  assert.deepEqual([s.robots.bump.x, s.robots.bump.y], [1, 2]);
+  assert.deepEqual(s.crates.map(c => c.x), [1, 2]);
+});
+
+test('Tug cannot push, it climbs the crate', () => {
+  const s = run(['........', '2B...1OO', '########'], [R]);
+  assert.deepEqual([s.robots.tug.x, s.robots.tug.y], [1, 2]);
+  assert.deepEqual([s.crates[0].x, s.crates[0].y], [1, 1]);
+});
+
+test('Tug pulls the crate behind it only while pull is held', () => {
+  const map = ['........', '..B2.1OO', '########'];
+  assert.equal(run(map, [RP]).crates[0].x, 3);
+  assert.equal(run(map, [RP]).robots.tug.x, 4);
+  assert.equal(run(map, [R]).crates[0].x, 2);
+});
+
+test('pull with nothing behind Tug is a plain move', () => {
+  const r = step(parseRoom(['........', '...2.1OO', '########']), RP);
+  assert.equal(r.state.robots.tug.x, 4);
+  assert.ok(!r.events.some(e => e.type === 'pull'));
+});
+
+test('pull does nothing to Bump', () => {
+  const s = run(['........', '..B1.2OO', '########'], [RP]);
+  assert.equal(s.robots.bump.x, 4);
+  assert.equal(s.crates[0].x, 2);
+});
+
+test('a robot never climbs onto its partner', () => {
+  const r = step(parseRoom(['....#...', '..12#.OO', '########']), R);
+  assert.deepEqual([r.state.robots.bump.x, r.state.robots.bump.y], [2, 1]);
+  assert.equal(r.moved, false);
+});
+
+test('wait moves no robot', () => {
+  assert.equal(step(parseRoom(['........', '12....OO', '########']), WAIT).moved, false);
+});
+
+test('step never mutates its input', () => {
+  const s = parseRoom(['........', '1B...2OO', '########']);
+  const copy = structuredClone(s);
+  step(s, R);
+  assert.deepEqual(s, copy);
+});
+
+test('inputFromChar reads solution letters', () => {
+  assert.deepEqual(inputFromChar('r'), { dir: 1, pull: true });
+  assert.deepEqual(inputFromChar('W'), { dir: 0, pull: false });
+});

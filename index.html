@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Push Block</title>
+<title>Twin Signal</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&display=swap" rel="stylesheet">
@@ -17,6 +17,10 @@
     --key: #ffffff;
     --key-edge: #b9c0d4;
     --accent: #ff9a3c;
+    --bump: #f2c230;
+    --bump-edge: #b8901a;
+    --tug: #3c8ce6;
+    --tug-edge: #24609e;
     --goal: #1fb3a6;
     --flash: rgba(229, 72, 77, 0.38);
     --page: #161b33;
@@ -105,8 +109,12 @@
   }
   .logo span::before { left: 14%; }
   .logo span::after { right: 14%; }
-  .logo span.push { background: var(--accent); color: #3a1f05; box-shadow: inset 0 -5px 0 #c46a1c; }
-  .logo span.push::before, .logo span.push::after { background: var(--accent); }
+  .logo span.twin { background: var(--bump); color: #3a2c05; box-shadow: inset 0 -5px 0 var(--bump-edge); }
+  .logo span.twin::before, .logo span.twin::after { background: var(--bump); }
+  .logo span.signal { background: var(--tug); color: #07182e; box-shadow: inset 0 -5px 0 var(--tug-edge); }
+  .logo span.signal::before, .logo span.signal::after { background: var(--tug); }
+  .tagline { margin: 10px 0 0; font-size: 1.15rem; font-weight: 600; color: var(--ink); }
+  .version { margin: 6px 0 0; font-size: 0.9rem; color: var(--ink-soft); }
 
   .controls {
     display: flex;
@@ -154,6 +162,49 @@
   .stats dt { font-size: 0.95rem; color: var(--ink-soft); }
   .stats dd { margin: 0; font-size: 1.7rem; font-weight: 600; }
 
+  .card.wide { max-width: 680px; }
+  .credit { margin: 0 0 8px; font-size: 0.95rem; color: var(--ink-soft); }
+  .results {
+    width: 100%;
+    margin: 0 0 22px;
+    border-collapse: collapse;
+    font-size: 1rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .results th, .results td { padding: 6px 8px; text-align: right; }
+  .results th:first-child, .results td:first-child { text-align: left; }
+  .results th { font-size: 0.85rem; font-weight: 600; color: var(--ink-soft); border-bottom: 2px solid var(--key-edge); }
+  .results td { font-weight: 600; border-bottom: 1px solid var(--key-edge); }
+
+  .hud { position: fixed; pointer-events: none; font-weight: 600; color: var(--ink); }
+  .hud.hidden, .hud-keys li[hidden] { display: none; }
+  .hud-pill {
+    background: var(--panel);
+    border-radius: 12px;
+    padding: 8px 14px;
+    font-size: 1.05rem;
+    box-shadow: 0 3px 0 rgba(0, 0, 0, 0.25);
+  }
+  #hud-room { top: calc(14px + env(safe-area-inset-top, 0px)); left: 16px; }
+  #hud-steps { top: calc(14px + env(safe-area-inset-top, 0px)); right: 16px; }
+  .hud-keys {
+    left: 50%;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    max-width: calc(100% - 24px);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px 18px;
+    margin: 0;
+    list-style: none;
+    font-size: 0.95rem;
+    color: var(--ink-soft);
+  }
+  .hud-keys li { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 9px; }
+  .hud-keys li.new { outline: 2px solid var(--accent); outline-offset: 3px; animation: pulse 0.7s ease-in-out infinite alternate; }
+  @keyframes pulse { from { outline-color: var(--accent); } to { outline-color: transparent; } }
+
   #flash {
     position: fixed;
     inset: 0;
@@ -176,6 +227,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     #flash { transition: none; }
+    .hud-keys li.new { animation: none; }
   }
 </style>
 </head>
@@ -184,27 +236,51 @@
   <div id="flash"></div>
   <div id="error" hidden></div>
 
+  <div id="hud-room" class="hud hud-pill hidden"></div>
+  <div id="hud-steps" class="hud hud-pill hidden"></div>
+  <ul id="hud-keys" class="hud hud-keys hidden">
+    <li id="key-move"><kbd>←</kbd><kbd>→</kbd> Move both</li>
+    <li id="key-pull" hidden><kbd>Space</kbd> Hold so Tug pulls</li>
+    <li id="key-wait" hidden><kbd>↓</kbd> Wait</li>
+    <li id="key-undo"><kbd>Z</kbd> Undo</li>
+    <li id="key-restart"><kbd>R</kbd> Restart room</li>
+  </ul>
+
   <section id="title" class="screen hidden" aria-label="Title screen">
     <div class="card">
-      <h1 class="logo"><span class="push">Push</span><span>Block</span></h1>
+      <h1 class="logo"><span class="twin">Twin</span><span class="signal">Signal</span></h1>
+      <p class="tagline">Two robots. One signal. No jumping.</p>
+      <p class="version">v0.2 prototype</p>
       <ul class="controls">
-        <li><kbd>←</kbd><kbd>→</kbd> Move</li>
-        <li><kbd>Space</kbd> Push</li>
-        <li><kbd>R</kbd> Restart section</li>
+        <li><kbd>←</kbd><kbd>→</kbd> Move both</li>
+        <li><kbd>Z</kbd> Undo</li>
+        <li><kbd>R</kbd> Restart room</li>
       </ul>
-      <p class="start">Press any key or click to start</p>
+      <p class="start">Press Enter or click to start</p>
+    </div>
+  </section>
+
+  <section id="complete" class="screen hidden" aria-label="Room complete">
+    <div class="card">
+      <h2>Room complete</h2>
+      <dl class="stats">
+        <div><dt>Steps</dt><dd id="stat-steps">0</dd></div>
+        <div><dt>Par</dt><dd id="stat-par">0</dd></div>
+        <div><dt>Undos</dt><dd id="stat-undos">0</dd></div>
+      </dl>
+      <p class="start">Press Enter for the next room</p>
     </div>
   </section>
 
   <section id="end" class="screen hidden" aria-label="End screen">
-    <div class="card">
-      <h2>Level complete</h2>
-      <dl class="stats">
-        <div><dt>Time</dt><dd id="stat-time">0 s</dd></div>
-        <div><dt>Resets</dt><dd id="stat-resets">0</dd></div>
-        <div><dt>Coin</dt><dd id="stat-coin">No</dd></div>
-      </dl>
-      <p class="start">Press Enter or click to play again</p>
+    <div class="card wide">
+      <h2>World 1 complete</h2>
+      <table class="results">
+        <thead><tr><th>Room</th><th>Steps</th><th>Par</th><th>Undos</th><th>Restarts</th><th>Deaths</th><th>Time</th></tr></thead>
+        <tbody id="results-body"></tbody>
+      </table>
+      <p class="credit">Made for Jose Luis David Bonilla Carranza's video game design class.</p>
+      <p class="start">Press Enter to play again</p>
     </div>
   </section>
 
@@ -473,7 +549,9 @@ function tone(freq, dur, type = 'square', vol = 0.12, slideTo = null, delay = 0)
 const sfx = {
   step:  () => tone(300, 0.04, 'triangle', 0.05),
   push:  () => tone(200, 0.09, 'square', 0.08, 130),
+  pull:  () => tone(160, 0.1, 'square', 0.08, 240),
   wait:  () => tone(520, 0.05, 'sine', 0.06),
+  undo:  () => tone(440, 0.05, 'sine', 0.05, 330),
   bump:  () => tone(110, 0.06, 'triangle', 0.1),
   thud:  () => tone(120, 0.14, 'sine', 0.3, 45),
   crush: () => { tone(320, 0.18, 'sawtooth', 0.1, 60); tone(80, 0.2, 'sine', 0.25, 40) },
@@ -683,7 +761,9 @@ const placeCrate = (id, x, y) => views.crates.get(id).group.position.set(x + 0.5
 const placeDrone = (id, x, y) => views.drones.get(id).group.position.set(x + 0.5, y, 0);
 
 // Places every mesh at once so the scene matches the state. Cancels any running animation.
-function snapTo(state) {
+// The state does not store facing, so a snap from outside (undo, restart, new room) gives both
+// robots a neutral facing. animateStep keeps the facing its own events set.
+function snapTo(state, keepFacing = false) {
   animToken++;
   cancelTweens();
   if (!views) return;
@@ -691,6 +771,7 @@ function snapTo(state) {
     const r = state.robots[who], rv = views.robots[who];
     rv.group.visible = r.alive;
     rv.squashT = 0;
+    if (!keepFacing) { rv.facing = 1; rv.turn = 1; }
     placeRobot(who, r.x, r.y);
   }
   for (const [id, cv] of views.crates) {
@@ -728,8 +809,9 @@ function updateTweens(dt) {
     const local = tw.t - tw.delay;
     if (local < 0) continue;
     const k = tw.dur > 0 ? Math.min(1, local / tw.dur) : 1;
-    tw.fn(k);
-    if (k >= 1) done.push(tw);
+    let failed = false;
+    try { tw.fn(k); } catch (err) { failed = true; setTimeout(() => { throw err; }); }
+    if (k >= 1 || failed) done.push(tw);
   }
   if (done.length) {
     tweens = tweens.filter(tw => !done.includes(tw));
@@ -841,7 +923,7 @@ function planStep(prev, events) {
       }
       case 'win':
         phase = 3; fall = null;
-        at(3, 0, () => { for (const x of views.exits) fx.goal(x.x + 0.5, x.y + 0.5); }, STEP_TIME);
+        at(3, 0, () => { for (const x of views.exits) fx.goal(x.x + 0.5, x.y + 0.5); sfx.goal(); }, STEP_TIME);
         break;
     }
   }
@@ -878,7 +960,7 @@ const runPhase = specs => Promise.all(specs.map(s => tween(s.dur, s.fn, s.delay)
 // Plays one step in three phases and resolves when every mesh rests at its new place.
 // A newer animateStep or snapTo cancels this one.
 async function animateStep(prev, result) {
-  snapTo(prev);
+  snapTo(prev, true);
   const token = animToken;
   for (const who of WHO) views.robots[who].flash = ANTENNA_FLASH;
   const phases = planStep(prev, result.events);
@@ -886,7 +968,7 @@ async function animateStep(prev, result) {
     await runPhase(phases[n]);
     if (token !== animToken) return;
   }
-  snapTo(result.state);
+  snapTo(result.state, true);
 }
 
 // ============================================================
@@ -965,25 +1047,309 @@ function draw(dt) {
 }
 
 // ============================================================
-//  START: room from ?room=N, debug hook only with ?debug
+//  GAME FLOW: title, play, anim, dying, complete, end
+// ============================================================
+const COMPLETE_PAUSE = 0.4; // s the goal sparks play before the Room complete card shows
+
+const el = id => document.getElementById(id);
+const screens = { title: el('title'), complete: el('complete'), end: el('end') };
+const hudEls = [el('hud-room'), el('hud-steps'), el('hud-keys')];
+const flashEl = el('flash');
+
+let flow = 'title';        // title | play | anim | dying | complete | end
+let flowId = 0;            // changes whenever something else takes over the flow
+let results = [];          // one result per finished room
+let roomStart = performance.now();
+let pendingResult = null;  // result of a winning step, saved when the room completes
+let buffered = null;       // one input kept while a step animates: { undo } or { dir, pull }
+let newKeyTimer = null;
+
+// Held keys. The game repeats them with its own timer, never with the keyboard repeat.
+let heldDirs = [];         // direction keys held now, the last one pressed rules
+let pullHeld = false;
+let holdT = 0;
+let holdWait = REPEAT_DELAY;
+
+const unlocked = () => TwinSession.unlockedKeys(LEVELS, roomIndex);
+
+function showScreen(name) {
+  for (const [k, node] of Object.entries(screens)) node.classList.toggle('hidden', k !== name);
+}
+function showHud(on) { hudEls.forEach(n => n.classList.toggle('hidden', !on)); }
+
+function updateHud() {
+  const lv = LEVELS[roomIndex];
+  el('hud-room').textContent = 'Room ' + (roomIndex + 1) + ' of ' + LEVELS.length + ' · ' + lv.name;
+  el('hud-steps').textContent = 'Steps ' + session.steps() + ' · Par ' + lv.par;
+}
+
+function updateKeys() {
+  const keys = unlocked();
+  el('key-pull').hidden = !keys.pull;
+  el('key-wait').hidden = !keys.wait;
+  for (const k of ['pull', 'wait']) el('key-' + k).classList.remove('new');
+  clearTimeout(newKeyTimer);
+  const fresh = LEVELS[roomIndex].newKey;
+  if (fresh === 'pull' || fresh === 'wait') {
+    el('key-' + fresh).classList.add('new');
+    newKeyTimer = setTimeout(() => el('key-' + fresh).classList.remove('new'), 4000);
+  }
+}
+
+function releaseKeys() {
+  heldDirs = [];
+  pullHeld = false;
+  holdT = 0;
+  holdWait = REPEAT_DELAY;
+}
+
+// Opens a room and starts playing it. The room clock starts here.
+function enterRoom(index) {
+  flowId++;
+  buffered = null;
+  pendingResult = null;
+  releaseKeys();
+  flashEl.classList.remove('on');
+  loadRoom(index);
+  roomStart = performance.now();
+  updateHud();
+  updateKeys();
+  showScreen(null);
+  showHud(true);
+  flow = 'play';
+}
+
+function showTitle() {
+  flowId++;
+  releaseKeys();
+  buffered = null;
+  results = [];
+  loadRoom(0);
+  showHud(false);
+  showScreen('title');
+  flow = 'title';
+}
+
+function showEnd() {
+  const body = el('results-body');
+  body.textContent = '';
+  for (const r of results) {
+    const tr = document.createElement('tr');
+    for (const v of [r.room, r.steps, r.par, r.undos, r.restarts, r.deaths, r.time.toFixed(1) + ' s']) {
+      const td = document.createElement('td');
+      td.textContent = v;
+      tr.appendChild(td);
+    }
+    body.appendChild(tr);
+  }
+  showHud(false);
+  showScreen('end');
+  flow = 'end';
+}
+
+const sleep = sec => new Promise(resolve => setTimeout(resolve, sec * 1000));
+
+// ---------- One step ----------
+function stepSounds(dir, events) {
+  const has = t => events.some(e => e.type === t);
+  if (has('move') || has('climb')) sfx.step();
+  if (has('push')) sfx.push();
+  if (has('pull')) sfx.pull();
+  if (dir === 0) sfx.wait();
+}
+
+function makeResult() {
+  const st = session.stats();
+  return {
+    room: roomIndex + 1,
+    steps: session.steps(),
+    par: LEVELS[roomIndex].par,
+    undos: st.undos,
+    restarts: st.restarts,
+    deaths: st.deaths,
+    time: (performance.now() - roomStart) / 1000,
+  };
+}
+
+function tryStep(dir, pull, fromRepeat) {
+  const keys = unlocked();
+  if (dir === 0 && !keys.wait) return;
+  const prev = session.state();
+  const result = session.apply({ dir, pull: !!pull && keys.pull });
+  if (!result.counted) {
+    // Nothing changed: no step and no undo entry. A robot that pushed against something bumps.
+    const blocked = result.events.filter(e => e.type === 'blocked');
+    for (const e of blocked) views.robots[e.who].squashT = 0.1;
+    if (blocked.length && !fromRepeat) sfx.bump();
+    return;
+  }
+  stepSounds(dir, result.events);
+  if (result.state.status === 'won') pendingResult = makeResult();
+  updateHud();
+  runStep(prev, result);
+}
+
+async function runStep(prev, result) {
+  const id = ++flowId;
+  flow = 'anim';
+  buffered = null;
+  await animateStep(prev, result);
+  if (id !== flowId) return; // a restart or a new room took over
+  const status = result.state.status;
+  if (status === 'lost') return die(id);
+  if (status === 'won') return win(id);
+  flow = 'play';
+  flushBuffer();
+}
+
+async function die(id) {
+  flow = 'dying';
+  releaseKeys();
+  flashEl.classList.add('on');
+  await sleep(RESET_TIME);
+  if (id !== flowId) return;
+  session.restart();
+  snapTo(session.state());
+  flashEl.classList.remove('on');
+  updateHud();
+  flow = 'play';
+}
+
+async function win(id) {
+  flow = 'dying'; // inputs stay off while the sparks play
+  releaseKeys();
+  const result = pendingResult;
+  await sleep(COMPLETE_PAUSE);
+  if (id !== flowId) return;
+  results[roomIndex] = result;
+  el('stat-steps').textContent = result.steps;
+  el('stat-par').textContent = result.par;
+  el('stat-undos').textContent = result.undos;
+  showScreen('complete');
+  flow = 'complete';
+}
+
+function doUndo() {
+  if (!session.undo()) return; // nothing to undo, nothing happens
+  sfx.undo();
+  snapTo(session.state());
+  updateHud();
+}
+
+function doRestart() {
+  session.restart();
+  snapTo(session.state());
+  updateHud();
+}
+
+function flushBuffer() {
+  const b = buffered;
+  buffered = null;
+  if (!b) return;
+  if (b.undo) doUndo(); else tryStep(b.dir, b.pull, false);
+}
+
+// ---------- Keyboard ----------
+const DIR_KEYS = { arrowleft: -1, a: -1, arrowright: 1, d: 1, arrowdown: 0, s: 0 };
+const isDirKey = key => Object.prototype.hasOwnProperty.call(DIR_KEYS, key);
+const isSpaceKey = key => key === ' ' || key === 'spacebar';
+
+// A press starts a step. While a step animates the latest press waits in the buffer.
+function pressStep(dir) {
+  if (flow === 'play') tryStep(dir, pullHeld, false);
+  else if (flow === 'anim' && session.state().status === 'playing') buffered = { dir, pull: pullHeld };
+}
+
+window.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  initAudio();
+  const key = e.key.toLowerCase();
+  if (isDirKey(key) || isSpaceKey(key)) e.preventDefault();
+  if (e.repeat) return;
+
+  if (key === 'enter') {
+    if (flow === 'title') enterRoom(0);
+    else if (flow === 'complete') { if (roomIndex < LEVELS.length - 1) enterRoom(roomIndex + 1); else showEnd(); }
+    else if (flow === 'end') { results = []; enterRoom(0); }
+    return;
+  }
+  if (flow !== 'play' && flow !== 'anim') return;
+
+  if (isSpaceKey(key)) { pullHeld = true; return; }
+  if (isDirKey(key)) {
+    const dir = DIR_KEYS[key];
+    if (dir === 0 && !unlocked().wait) return;
+    heldDirs = heldDirs.filter(d => d !== dir).concat(dir);
+    holdT = 0;
+    holdWait = REPEAT_DELAY;
+    pressStep(dir);
+    return;
+  }
+  if (key === 'z') {
+    if (flow === 'play') doUndo();
+    else if (session.state().status === 'playing') buffered = { undo: true };
+    return;
+  }
+  if (key === 'r') {
+    if (flow === 'anim' && session.state().status !== 'playing') return;
+    flowId++; // cancels the running step so its end code does nothing
+    buffered = null;
+    flow = 'play';
+    doRestart();
+  }
+});
+
+window.addEventListener('keyup', e => {
+  const key = e.key.toLowerCase();
+  if (isSpaceKey(key)) pullHeld = false;
+  if (isDirKey(key)) {
+    const dir = DIR_KEYS[key];
+    const wasLast = heldDirs[heldDirs.length - 1] === dir;
+    heldDirs = heldDirs.filter(d => d !== dir);
+    if (wasLast) { holdT = 0; holdWait = REPEAT_DELAY; }
+  }
+});
+
+// Losing focus must stop everything that is held
+window.addEventListener('blur', releaseKeys);
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseKeys(); });
+
+screens.title.addEventListener('click', () => { initAudio(); if (flow === 'title') enterRoom(0); });
+
+// The held key repeats on the game's own timer
+function updateHold(dt) {
+  if (!heldDirs.length) return;
+  holdT = Math.min(holdT + dt, holdWait);
+  if (flow !== 'play' || holdT < holdWait) return;
+  holdT = 0;
+  holdWait = REPEAT_INTERVAL;
+  tryStep(heldDirs[heldDirs.length - 1], pullHeld, true);
+}
+
+// ============================================================
+//  START: title card, or straight into a room with ?room=N. Debug hook only with ?debug
 // ============================================================
 const params = new URLSearchParams(window.location.search);
 const startRoom = parseInt(params.get('room'), 10);
-loadRoom(startRoom >= 1 && startRoom <= LEVELS.length ? startRoom - 1 : 0);
+if (startRoom >= 1 && startRoom <= LEVELS.length) enterRoom(startRoom - 1);
+else showTitle();
 
 if (params.has('debug')) {
   window.twinDebug = {
     room(n) {
       if (!(n >= 1 && n <= LEVELS.length)) throw new RangeError('Room must be 1 to ' + LEVELS.length);
-      loadRoom(n - 1);
+      enterRoom(n - 1);
     },
     // Applies each letter with no animation and returns the status ('playing', 'won' or 'lost')
     play(solution) {
       for (const ch of solution) session.apply(TwinRules.inputFromChar(ch));
       snapTo(session.state());
+      updateHud();
       return session.state().status;
     },
     state: () => structuredClone(session.state()),
+    flow: () => flow,
+    results: () => structuredClone(results),
   };
 }
 
@@ -992,12 +1358,13 @@ if (params.has('debug')) {
 // ============================================================
 let last = performance.now();
 function loop(now) {
+  requestAnimationFrame(loop); // armed first so one failing frame never stops the game
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   clock += dt;
   updateTweens(dt);
+  updateHold(dt);
   draw(dt);
-  requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
 

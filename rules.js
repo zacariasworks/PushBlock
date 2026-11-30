@@ -204,15 +204,56 @@
     }
   }
 
+  const patrolSupport = (s, x, y) =>
+    y > 0 && (cellAt(s, x, y - 1) === '#' || cellAt(s, x, y - 1) === '=' || !!crateAt(s, x, y - 1));
+
+  function patrolCanEnter(s, d, x) {
+    return inBounds(s, x, d.y) && cellAt(s, x, d.y) === '.' && !crateAt(s, x, d.y) &&
+      !s.drones.some(o => o !== d && o.alive && o.x === x && o.y === d.y) &&
+      patrolSupport(s, x, d.y);
+  }
+
+  // Phase 3: each alive patrol walks one tile, or turns around when blocked.
+  function moveDrones(s, events) {
+    for (const d of s.drones) {
+      if (!d.alive || d.kind !== 'patrol') continue;
+      let tx = d.x + d.dir;
+      if (!patrolCanEnter(s, d, tx)) {
+        d.dir = -d.dir;
+        tx = d.x + d.dir;
+        if (!patrolCanEnter(s, d, tx)) continue;
+      }
+      const from = { x: d.x, y: d.y };
+      d.x = tx;
+      events.push({ type: 'droneMove', drone: d.id, from, to: { x: d.x, y: d.y } });
+      for (const who of WHO) {
+        const r = s.robots[who];
+        if (r.alive && r.x === d.x && r.y === d.y) {
+          r.alive = false;
+          events.push({ type: 'destroyed', who, at: { x: d.x, y: d.y }, cause: 'drone' });
+        }
+      }
+    }
+  }
+
+  // Phase 4: any dead robot loses the room, both robots on the two exits win it.
+  function checkStatus(s, events) {
+    if (WHO.some(w => !s.robots[w].alive)) { s.status = 'lost'; return; }
+    const onExit = s.exits.every(e => WHO.some(w => s.robots[w].x === e.x && s.robots[w].y === e.y));
+    if (onExit) { s.status = 'won'; events.push({ type: 'win' }); }
+  }
+
   function step(state, input) {
     const next = structuredClone(state);
     const events = [];
     moveRobots(next, input, events);
     settle(next, events);
+    moveDrones(next, events);
+    checkStatus(next, events);
     const moved = JSON.stringify(next) !== JSON.stringify(state);
     return { state: next, events, moved };
   }
 
-  const API = { parseRoom, step, inputFromChar, moveRobots, settle };
+  const API = { parseRoom, step, inputFromChar, moveRobots, settle, moveDrones, checkStatus };
   if (typeof module === 'object' && module.exports) module.exports = API; else root.TwinRules = API;
 })(typeof self !== 'undefined' ? self : this);

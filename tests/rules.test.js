@@ -137,3 +137,39 @@ test('a crate rests on a robot and falls when the robot leaves', () => {
   const s2 = step(s1, L).state;
   assert.deepEqual([s2.crates[0].x, s2.crates[0].y], [2, 1]);
 });
+
+const WAIT4 = [WAIT, WAIT, WAIT, WAIT];
+
+test('a patrol moves one tile per step and turns at walls', () => {
+  let s = parseRoom(['..........', '12OO.#.P.#', '##########']);
+  const xs = WAIT4.map(i => (s = step(s, i).state).drones[0].x);
+  assert.deepEqual(xs, [6, 7, 8, 7]);
+});
+
+test('a patrol turns at a floor edge', () => {
+  const s = step(parseRoom(['.........', '12OO..P..', '#####.###']), WAIT).state;
+  assert.deepEqual([s.drones[0].x, s.drones[0].dir], [7, 1]);
+});
+
+test('walking into a drone destroys the robot and loses the room', () => {
+  const r = step(parseRoom(['........', '1G...2OO', '########']), R);
+  assert.equal(r.state.status, 'lost');
+  assert.ok(r.events.some(e => e.type === 'destroyed' && e.who === 'bump' && e.cause === 'drone'));
+});
+
+test('a patrol walking into a robot destroys it', () => {
+  const s = run(['........', '1.P..2OO', '########'], [WAIT, WAIT]);
+  assert.equal(s.robots.bump.alive, false);
+  assert.equal(s.status, 'lost');
+});
+
+test('one robot on an exit is not a win', () => {
+  assert.equal(run(['........', '1....O2O', '########'], [R]).status, 'playing');
+});
+
+test('design example room is won in 8 steps', () => {
+  const map = ['.1.B......', '#####.####', '..........', '2.......OO', '#####^####'];
+  const r = step(run(map, Array(7).fill(R)), R);
+  assert.equal(r.state.status, 'won');
+  assert.equal(r.events.at(-1).type, 'win');
+});

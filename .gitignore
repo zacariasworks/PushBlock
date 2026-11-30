@@ -11,3 +11,6 @@ screenshots/
 
 # Word lock files
 ~$*
+
+# Itch.io upload zip
+itch/*.zip

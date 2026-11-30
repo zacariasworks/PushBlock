@@ -44,6 +44,16 @@ test('room 2 cannot be solved without a push, and needs the gap', () => {
   const r = LEVELS[1];
   assert.equal(solve(r.map, { pull: false, wait: false, forbid: ['push'] }), null);
   assert.notEqual(offset(parseRoom(r.map)), offset(play(r.map, r.solution).s));
+  // The splitting wall: its stop tile is the only tile in row 1. Both robots
+  // start before it and finish past it, the wall holds Bump on the way, and
+  // without the stop tile the gap can never close.
+  const wallX = r.map[1].indexOf('#');
+  const start = parseRoom(r.map), run = play(r.map, r.solution);
+  assert.ok(start.robots.bump.x < wallX && start.robots.tug.x < wallX);
+  assert.ok(run.s.robots.bump.x > wallX && run.s.robots.tug.x > wallX);
+  assert.ok(run.events.some(e => e.type === 'blocked' && e.who === 'bump'));
+  const noStop = r.map.map((row, i) => (i === 1 ? row.replace('#', '.') : row));
+  assert.equal(solve(noStop, { pull: false, wait: false }), null);
 });
 
 test('room 3 cannot be solved without a pull', () => {

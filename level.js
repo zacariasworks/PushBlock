@@ -38,17 +38,19 @@
       ],
     },
     {
-      // Close the gap at the wall first. Then Tug climbs the crate just as
-      // Bump reaches it, and rides it into the molten metal.
+      // Tug crosses the step wall first and climbs the crate too early.
+      // One step back: the tall side stops Bump and the gap closes. Then
+      // Tug climbs the crate just as Bump reaches it, and rides it into
+      // the molten metal.
       name: 'Bump',
       newKey: null,
-      par: 9,
-      solution: 'LLRRRRRRR',
+      par: 10,
+      solution: 'RRRRRLRRRR',
       map: [
-        '..........',
-        '#.........',
-        '#1..2B..OO',
-        '######^###',
+        '............',
+        '.....#......',
+        '.1.2##..B.OO',
+        '^########^##',
       ],
     },
     {

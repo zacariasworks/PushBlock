@@ -56,6 +56,8 @@ The rooms live in `level.js`, apart from the game code. Each room has a `name`, 
 
 Each room has exactly one `1`, one `2` and two `O`. All rows of a room must have the same length. A room is at most 16 columns by 9 rows.
 
+`newKey` is `null`, `'pull'` or `'wait'`, and it marks the key the HUD introduces in that room.
+
 The `solution` is a string of letters. `R` is right, `L` is left, `r` is right while pulling, `l` is left while pulling and `W` is wait. The `par` is the length of the shortest solution. If you change a map, the tests will tell you when the par is no longer true.
 
 To look at a room fast, open `index.html?room=3`. Add `&debug` to get a `twinDebug` object in the browser console.

@@ -72,6 +72,11 @@ This project was developed for Jose Luis David Bonilla Carranza's video game des
 * Font: Fredoka (Google Fonts)
 * All shapes and sounds are made in code.
 
+## Links
+
+* Source code: https://github.com/zacariasworks/PushBlock
+* Play page: https://zacariasworks.github.io/PushBlock/
+
 ## HTML5 settings
 
 * Upload: `itch/twin-signal-v0.2.zip`

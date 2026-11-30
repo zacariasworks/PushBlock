@@ -291,6 +291,12 @@
       box.hidden = false;
       box.textContent = 'Error: ' + (e.message || 'could not load a script') + (e.lineno ? ' (line ' + e.lineno + ')' : '');
     }, true);
+    window.addEventListener('unhandledrejection', e => {
+      const box = document.getElementById('error');
+      box.hidden = false;
+      const r = e.reason;
+      box.textContent = 'Error: ' + (r && r.message ? r.message : String(r));
+    });
   </script>
   <script src="vendor/three.min.js"></script>
   <script>
@@ -1193,7 +1199,13 @@ async function runStep(prev, result) {
   const id = ++flowId;
   flow = 'anim';
   buffered = null;
-  await animateStep(prev, result);
+  try {
+    await animateStep(prev, result);
+  } catch (err) {
+    // A failing animation must not freeze the flow: show the error, then go on from the final state
+    setTimeout(() => { throw err; });
+    if (id === flowId) snapTo(result.state);
+  }
   if (id !== flowId) return; // a restart or a new room took over
   const status = result.state.status;
   if (status === 'lost') return die(id);

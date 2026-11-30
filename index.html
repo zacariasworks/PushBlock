@@ -188,10 +188,9 @@
   #hud-room { top: calc(14px + env(safe-area-inset-top, 0px)); left: 16px; }
   #hud-steps { top: calc(14px + env(safe-area-inset-top, 0px)); right: 16px; }
   .hud-keys {
-    left: 50%;
+    left: 12px;
+    right: 12px;
     bottom: calc(14px + env(safe-area-inset-bottom, 0px));
-    transform: translateX(-50%);
-    max-width: calc(100% - 24px);
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
@@ -268,7 +267,7 @@
         <div><dt>Par</dt><dd id="stat-par">0</dd></div>
         <div><dt>Undos</dt><dd id="stat-undos">0</dd></div>
       </dl>
-      <p class="start">Press Enter for the next room</p>
+      <p class="start" id="complete-hint">Press Enter for the next room</p>
     </div>
   </section>
 
@@ -287,6 +286,9 @@
   <script>
     // Show any error on screen so the problem is easy to find
     window.addEventListener('error', e => {
+      // Resource errors from non script elements (for example blocked fonts) are not game errors
+      const t = e.target;
+      if (t && t !== window && t.tagName !== 'SCRIPT') return;
       const box = document.getElementById('error');
       box.hidden = false;
       box.textContent = 'Error: ' + (e.message || 'could not load a script') + (e.lineno ? ' (line ' + e.lineno + ')' : '');
@@ -346,6 +348,7 @@ const RESET_TIME      = 0.15;  // s of the flash before restart (must be under 1
 const ROOM_MARGIN     = 1;     // tiles of air around the room
 const CAMERA_TILT     = 11;    // degrees the camera looks down to show the top of the pieces
 const ANTENNA_FLASH   = 0.15;  // s the antenna tips take to settle back after a counted step
+const COMPLETE_PAUSE  = 0.4;   // s the goal sparks play before the Room complete card shows
 
 const WHO = ['bump', 'tug'];
 
@@ -984,11 +987,21 @@ async function animateStep(prev, result) {
 function frameCamera() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setSize(w, h);
-  const aspect = w / h;
-  viewH = Math.max(roomH + 2 * ROOM_MARGIN, (roomW + 2 * ROOM_MARGIN) / aspect);
-  viewW = viewH * aspect;
+
+  // The room must stay clear of the HUD bands. Measure them while the HUD is visible.
+  let top = 0, bottom = 0;
+  const hudRoom = document.getElementById('hud-room'), hudKeys = document.getElementById('hud-keys');
+  if (!hudKeys.classList.contains('hidden')) {
+    top = Math.max(0, hudRoom.getBoundingClientRect().bottom + 8);
+    bottom = Math.max(0, h - hudKeys.getBoundingClientRect().top + 8);
+  }
+  let usable = h - top - bottom;
+  if (usable < h * 0.4) { top = 0; bottom = 0; usable = h; } // a tiny window: ignore the bands
+  const upp = Math.max((roomH + 2 * ROOM_MARGIN) / usable, (roomW + 2 * ROOM_MARGIN) / w); // tiles per pixel
+  viewW = w * upp;
+  viewH = h * upp;
   camera.left = -viewW / 2; camera.right = viewW / 2;
-  camera.top = viewH / 2; camera.bottom = -viewH / 2;
+  camera.top = (top + usable / 2) * upp; camera.bottom = -(bottom + usable / 2) * upp;
   camera.updateProjectionMatrix();
   sky.scale.set(viewW * 1.6, viewH * 1.8, 1);
 
@@ -1001,6 +1014,7 @@ function frameCamera() {
   sun.target.position.set(cx, cy, 0);
 }
 window.addEventListener('resize', frameCamera);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(frameCamera); // the font changes the HUD size
 
 function draw(dt) {
   if (views) {
@@ -1055,8 +1069,6 @@ function draw(dt) {
 // ============================================================
 //  GAME FLOW: title, play, anim, dying, complete, end
 // ============================================================
-const COMPLETE_PAUSE = 0.4; // s the goal sparks play before the Room complete card shows
-
 const el = id => document.getElementById(id);
 const screens = { title: el('title'), complete: el('complete'), end: el('end') };
 const hudEls = [el('hud-room'), el('hud-steps'), el('hud-keys')];
@@ -1067,7 +1079,9 @@ let flowId = 0;            // changes whenever something else takes over the flo
 let results = [];          // one result per finished room
 let roomStart = performance.now();
 let pendingResult = null;  // result of a winning step, saved when the room completes
-let buffered = null;       // one input kept while a step animates: { undo } or { dir, pull }
+const QUEUE_MAX = 2;       // inputs kept while a step animates
+let queue = [];            // inputs pressed during a step, in order: { undo } or { dir, pull }
+let undoAfterDeath = false; // Z pressed during a death: undo once the restart is done
 let newKeyTimer = null;
 
 // Held keys. The game repeats them with its own timer, never with the keyboard repeat.
@@ -1081,6 +1095,7 @@ const unlocked = () => TwinSession.unlockedKeys(LEVELS, roomIndex);
 function showScreen(name) {
   for (const [k, node] of Object.entries(screens)) node.classList.toggle('hidden', k !== name);
 }
+function clearQueue() { queue = []; undoAfterDeath = false; }
 function showHud(on) { hudEls.forEach(n => n.classList.toggle('hidden', !on)); }
 
 function updateHud() {
@@ -1102,9 +1117,10 @@ function updateKeys() {
   }
 }
 
-function releaseKeys() {
+// Space is only cleared when the real key is released or the window loses focus (all = true)
+function releaseKeys(all) {
   heldDirs = [];
-  pullHeld = false;
+  if (all === true) pullHeld = false;
   holdT = 0;
   holdWait = REPEAT_DELAY;
 }
@@ -1112,7 +1128,7 @@ function releaseKeys() {
 // Opens a room and starts playing it. The room clock starts here.
 function enterRoom(index) {
   flowId++;
-  buffered = null;
+  clearQueue();
   pendingResult = null;
   releaseKeys();
   flashEl.classList.remove('on');
@@ -1122,17 +1138,19 @@ function enterRoom(index) {
   updateKeys();
   showScreen(null);
   showHud(true);
+  frameCamera(); // the HUD is visible now, so the bands can be measured
   flow = 'play';
 }
 
 function showTitle() {
   flowId++;
   releaseKeys();
-  buffered = null;
+  clearQueue();
   results = [];
   loadRoom(0);
   showHud(false);
   showScreen('title');
+  frameCamera();
   flow = 'title';
 }
 
@@ -1140,6 +1158,7 @@ function showEnd() {
   const body = el('results-body');
   body.textContent = '';
   for (const r of results) {
+    if (!r) continue; // a room started with ?room=N leaves empty slots before it
     const tr = document.createElement('tr');
     for (const v of [r.room, r.steps, r.par, r.undos, r.restarts, r.deaths, r.time.toFixed(1) + ' s']) {
       const td = document.createElement('td');
@@ -1190,6 +1209,10 @@ function tryStep(dir, pull, fromRepeat) {
     return;
   }
   stepSounds(dir, result.events);
+  // A press into a wall still counts when a patrol moved: bump so the press is not silent
+  const bumped = result.events.some(e => e.type === 'blocked');
+  const robotMoved = result.events.some(e => e.type === 'move' || e.type === 'climb');
+  if (bumped && !robotMoved && !fromRepeat) sfx.bump();
   if (result.state.status === 'won') pendingResult = makeResult();
   updateHud();
   runStep(prev, result);
@@ -1198,7 +1221,6 @@ function tryStep(dir, pull, fromRepeat) {
 async function runStep(prev, result) {
   const id = ++flowId;
   flow = 'anim';
-  buffered = null;
   try {
     await animateStep(prev, result);
   } catch (err) {
@@ -1208,8 +1230,8 @@ async function runStep(prev, result) {
   }
   if (id !== flowId) return; // a restart or a new room took over
   const status = result.state.status;
-  if (status === 'lost') return die(id);
-  if (status === 'won') return win(id);
+  if (status === 'won') { queue = []; return win(id); }
+  if (status === 'lost') { queue = []; return die(id); }
   flow = 'play';
   flushBuffer();
 }
@@ -1217,19 +1239,24 @@ async function runStep(prev, result) {
 async function die(id) {
   flow = 'dying';
   releaseKeys();
+  queue = [];
   flashEl.classList.add('on');
   await sleep(RESET_TIME);
   if (id !== flowId) return;
   session.restart();
   snapTo(session.state());
   flashEl.classList.remove('on');
+  const undoNow = undoAfterDeath;
+  clearQueue();
   updateHud();
   flow = 'play';
+  if (undoNow) doUndo(); // spec 6.3: Z right after a death returns to the step before the mistake
 }
 
 async function win(id) {
   flow = 'dying'; // inputs stay off while the sparks play
   releaseKeys();
+  clearQueue();
   const result = pendingResult;
   await sleep(COMPLETE_PAUSE);
   if (id !== flowId) return;
@@ -1237,6 +1264,7 @@ async function win(id) {
   el('stat-steps').textContent = result.steps;
   el('stat-par').textContent = result.par;
   el('stat-undos').textContent = result.undos;
+  el('complete-hint').textContent = roomIndex < LEVELS.length - 1 ? 'Press Enter for the next room' : 'Press Enter to see your results';
   showScreen('complete');
   flow = 'complete';
 }
@@ -1254,29 +1282,34 @@ function doRestart() {
   updateHud();
 }
 
+// Applies the waiting inputs in order. A step that starts an animation leaves the rest for later.
 function flushBuffer() {
-  const b = buffered;
-  buffered = null;
-  if (!b) return;
-  if (b.undo) doUndo(); else tryStep(b.dir, b.pull, false);
+  while (queue.length && flow === 'play') {
+    const b = queue.shift();
+    if (b.undo) doUndo(); else tryStep(b.dir, b.pull, false);
+  }
 }
+function enqueue(item) { if (queue.length < QUEUE_MAX) queue.push(item); }
 
 // ---------- Keyboard ----------
 const DIR_KEYS = { arrowleft: -1, a: -1, arrowright: 1, d: 1, arrowdown: 0, s: 0 };
 const isDirKey = key => Object.prototype.hasOwnProperty.call(DIR_KEYS, key);
 const isSpaceKey = key => key === ' ' || key === 'spacebar';
+// Keys with no game action that would scroll the itch.io page around the game
+const SCROLL_KEYS = ['arrowup', 'pageup', 'pagedown', 'home', 'end'];
 
 // A press starts a step. While a step animates the latest press waits in the buffer.
 function pressStep(dir) {
   if (flow === 'play') tryStep(dir, pullHeld, false);
-  else if (flow === 'anim' && session.state().status === 'playing') buffered = { dir, pull: pullHeld };
+  else if (flow === 'anim' && session.state().status === 'playing') enqueue({ dir, pull: pullHeld });
 }
 
 window.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   initAudio();
   const key = e.key.toLowerCase();
-  if (isDirKey(key) || isSpaceKey(key)) e.preventDefault();
+  if (isDirKey(key) || isSpaceKey(key) || SCROLL_KEYS.includes(key)) e.preventDefault();
+  if (isSpaceKey(key)) pullHeld = true; // follows the real key, even during a death or the win pause
   if (e.repeat) return;
 
   if (key === 'enter') {
@@ -1285,9 +1318,10 @@ window.addEventListener('keydown', e => {
     else if (flow === 'end') { results = []; enterRoom(0); }
     return;
   }
+  if (key === 'z' && flow === 'dying' && session.state().status === 'lost') { undoAfterDeath = true; return; }
   if (flow !== 'play' && flow !== 'anim') return;
 
-  if (isSpaceKey(key)) { pullHeld = true; return; }
+  if (isSpaceKey(key)) return;
   if (isDirKey(key)) {
     const dir = DIR_KEYS[key];
     if (dir === 0 && !unlocked().wait) return;
@@ -1299,13 +1333,14 @@ window.addEventListener('keydown', e => {
   }
   if (key === 'z') {
     if (flow === 'play') doUndo();
-    else if (session.state().status === 'playing') buffered = { undo: true };
+    else if (session.state().status === 'playing') enqueue({ undo: true });
+    else if (session.state().status === 'lost') undoAfterDeath = true;
     return;
   }
   if (key === 'r') {
     if (flow === 'anim' && session.state().status !== 'playing') return;
     flowId++; // cancels the running step so its end code does nothing
-    buffered = null;
+    clearQueue();
     flow = 'play';
     doRestart();
   }
@@ -1323,8 +1358,8 @@ window.addEventListener('keyup', e => {
 });
 
 // Losing focus must stop everything that is held
-window.addEventListener('blur', releaseKeys);
-document.addEventListener('visibilitychange', () => { if (document.hidden) releaseKeys(); });
+window.addEventListener('blur', () => releaseKeys(true));
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseKeys(true); });
 
 screens.title.addEventListener('click', () => { initAudio(); if (flow === 'title') enterRoom(0); });
 

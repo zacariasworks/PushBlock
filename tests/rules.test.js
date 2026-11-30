@@ -98,3 +98,42 @@ test('inputFromChar reads solution letters', () => {
   assert.deepEqual(inputFromChar('r'), { dir: 1, pull: true });
   assert.deepEqual(inputFromChar('W'), { dir: 0, pull: false });
 });
+
+test('a robot walks off a ledge and falls to the floor', () => {
+  const map = ['1.......', '##......', '.....2OO', '########'];
+  const r = step(run(map, [R]), R);
+  assert.deepEqual([r.state.robots.bump.x, r.state.robots.bump.y], [2, 1]);
+  assert.ok(r.events.some(e => e.type === 'fall' && e.id === 'bump' && e.from.y === 3 && e.to.y === 1));
+});
+
+test('design example, a crate pushed into the hole fills the molten metal', () => {
+  const map = ['.1.B......', '#####.####', '..........', '2.......OO', '#####^####'];
+  const r = step(run(map, [R, R]), R);
+  assert.equal(r.state.crates.length, 0);
+  assert.equal(r.state.cells[0 * 10 + 5], '=');
+  assert.ok(r.events.some(e => e.type === 'fill' && e.at.x === 5 && e.at.y === 0));
+  const s4 = step(r.state, R).state;
+  assert.deepEqual(s4.robots.bump, { x: 5, y: 1, alive: true });
+});
+
+test('a robot walking over molten metal is destroyed', () => {
+  const r = step(run(['........', '1....2OO', '##^#####'], [R]), R);
+  assert.equal(r.state.robots.bump.alive, false);
+  assert.ok(r.events.some(e => e.type === 'destroyed' && e.who === 'bump' && e.cause === 'metal'));
+});
+
+test('a falling crate crushes a guard drone and lands', () => {
+  const r = step(parseRoom(['1B......', '##.#####', '..G..2OO', '########']), R);
+  assert.equal(r.state.drones[0].alive, false);
+  assert.deepEqual([r.state.crates[0].x, r.state.crates[0].y], [2, 1]);
+  assert.ok(r.events.some(e => e.type === 'crush' && e.drone === 0 && e.crate === 0));
+});
+
+test('a crate rests on a robot and falls when the robot leaves', () => {
+  const map = ['1B......', '##.#####', '..2#..OO', '########'];
+  const s1 = run(map, [R]);
+  assert.deepEqual([s1.crates[0].x, s1.crates[0].y], [2, 2]);
+  assert.equal(s1.robots.tug.alive, true);
+  const s2 = step(s1, L).state;
+  assert.deepEqual([s2.crates[0].x, s2.crates[0].y], [2, 1]);
+});

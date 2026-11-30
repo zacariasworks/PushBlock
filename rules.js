@@ -66,6 +66,43 @@
     return robotCanEnter(s, x, y) && !droneAt(s, x, y);
   }
 
+  const robotObj = (s, who) => ({ kind: 'robot', id: who, o: s.robots[who] });
+  const crateObj = c => ({ kind: 'crate', id: c.id, o: c });
+
+  // Puts an object in a cell and applies what that cell does to it.
+  // Used for walking, climbing, pushing, pulling and falling alike.
+  function enterCell(s, obj, x, y, events) {
+    const o = obj.o;
+    o.x = x; o.y = y;
+    const at = { x, y };
+    if (y < 0) {
+      if (obj.kind === 'robot') { o.alive = false; events.push({ type: 'destroyed', who: obj.id, at, cause: 'void' }); }
+      else s.crates.splice(s.crates.indexOf(o), 1);
+      return;
+    }
+    if (cellAt(s, x, y) === '^') {
+      if (obj.kind === 'robot') {
+        o.alive = false;
+        events.push({ type: 'destroyed', who: obj.id, at, cause: 'metal' });
+      } else {
+        s.cells[y * s.w + x] = '=';
+        s.crates.splice(s.crates.indexOf(o), 1);
+        events.push({ type: 'fill', crate: obj.id, at });
+      }
+      return;
+    }
+    const drone = s.drones.find(d => d.alive && d.x === x && d.y === y);
+    if (!drone) return;
+    drone.alive = false;
+    if (obj.kind === 'robot') {
+      o.alive = false;
+      events.push({ type: 'destroyed', who: obj.id, at, cause: 'drone' });
+    } else {
+      // The drone dies and the crate stays. The next settle pass decides if it keeps falling.
+      events.push({ type: 'crush', drone: drone.id, crate: obj.id, at });
+    }
+  }
+
   function tryClimb(s, who, input, events) {
     const r = s.robots[who];
     const tx = r.x + input.dir;
@@ -73,6 +110,7 @@
       const from = { x: r.x, y: r.y };
       r.x = tx; r.y = r.y + 1;
       events.push({ type: 'climb', who, from, to: { x: r.x, y: r.y } });
+      enterCell(s, robotObj(s, who), r.x, r.y, events);
       return true;
     }
     return false;
@@ -93,6 +131,8 @@
         events.push({ type: 'push', crate: crate.id, from: cFrom, to: { x: crate.x, y: crate.y } });
         r.x = tx;
         events.push({ type: 'move', who, from, to: { x: r.x, y: r.y } });
+        enterCell(s, crateObj(crate), crate.x, crate.y, events);
+        enterCell(s, robotObj(s, who), r.x, r.y, events);
         return;
       }
       if (!tryClimb(s, who, input, events)) events.push({ type: 'blocked', who });
@@ -108,8 +148,10 @@
           const cFrom = { x: behind.x, y: behind.y };
           behind.x = from.x;
           events.push({ type: 'pull', crate: behind.id, from: cFrom, to: { x: behind.x, y: behind.y } });
+          enterCell(s, crateObj(behind), behind.x, behind.y, events);
         }
       }
+      enterCell(s, robotObj(s, who), r.x, r.y, events);
       return;
     }
 
@@ -130,14 +172,47 @@
     for (const who of order) moveRobot(s, who, input, events);
   }
 
+  const hasSupport = (s, x, y) =>
+    y > 0 && (cellAt(s, x, y - 1) === '#' || cellAt(s, x, y - 1) === '=' ||
+      !!crateAt(s, x, y - 1) || robotAt(s, x, y - 1));
+
+  // Phase 2: everything unsupported drops one cell at a time, lowest first, until nothing moves.
+  function settle(s, events) {
+    const falls = new Map();
+    let moving = true;
+    while (moving) {
+      moving = false;
+      const objs = [
+        ...WHO.filter(w => s.robots[w].alive).map(w => robotObj(s, w)),
+        ...s.crates.map(crateObj),
+      ].sort((a, b) => a.o.y - b.o.y);
+      for (const obj of objs) {
+        const o = obj.o;
+        const gone = obj.kind === 'robot' ? !o.alive : !s.crates.includes(o);
+        if (gone || hasSupport(s, o.x, o.y)) continue;
+        const key = obj.kind + ':' + obj.id;
+        if (!falls.has(key)) falls.set(key, { obj, from: { x: o.x, y: o.y }, fx: [] });
+        const rec = falls.get(key);
+        enterCell(s, obj, o.x, o.y - 1, rec.fx);
+        rec.to = { x: o.x, y: o.y };
+        moving = true;
+      }
+    }
+    for (const rec of falls.values()) {
+      events.push({ type: 'fall', kind: rec.obj.kind, id: rec.obj.id, from: rec.from, to: rec.to });
+      events.push(...rec.fx);
+    }
+  }
+
   function step(state, input) {
     const next = structuredClone(state);
     const events = [];
     moveRobots(next, input, events);
+    settle(next, events);
     const moved = JSON.stringify(next) !== JSON.stringify(state);
     return { state: next, events, moved };
   }
 
-  const API = { parseRoom, step, inputFromChar, moveRobots };
+  const API = { parseRoom, step, inputFromChar, moveRobots, settle };
   if (typeof module === 'object' && module.exports) module.exports = API; else root.TwinRules = API;
 })(typeof self !== 'undefined' ? self : this);

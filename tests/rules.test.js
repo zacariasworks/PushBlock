@@ -83,6 +83,13 @@ test('a robot never climbs onto its partner', () => {
   assert.equal(r.moved, false);
 });
 
+test('a robot cannot walk onto its partner\'s head', () => {
+  const r = step(parseRoom(['........', '.1.#....', '.B2#..OO', '########']), R);
+  assert.deepEqual(r.state.robots.bump, { x: 1, y: 2, alive: true });
+  assert.deepEqual(r.state.robots.tug, { x: 2, y: 1, alive: true });
+  assert.ok(r.events.some(e => e.type === 'blocked' && e.who === 'bump'));
+});
+
 test('wait moves no robot', () => {
   assert.equal(step(parseRoom(['........', '12....OO', '########']), WAIT).moved, false);
 });

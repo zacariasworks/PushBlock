@@ -61,6 +61,12 @@
       !crateAt(s, x, y) && !robotAt(s, x, y);
   }
 
+  // A robot may never walk onto its partner's head, it can only fall there.
+  const onPartnerHead = (s, who, x, y) => {
+    const p = s.robots[who === 'bump' ? 'tug' : 'bump'];
+    return p.alive && p.x === x && p.y === y - 1;
+  };
+
   // Free for a crate or a climbing robot: also no alive drone.
   function isEmpty(s, x, y) {
     return robotCanEnter(s, x, y) && !droneAt(s, x, y);
@@ -125,7 +131,7 @@
 
     const crate = crateAt(s, tx, ty);
     if (crate) {
-      if (who === 'bump' && isEmpty(s, tx + input.dir, ty)) {
+      if (who === 'bump' && isEmpty(s, tx + input.dir, ty) && !onPartnerHead(s, who, tx, ty)) {
         const cFrom = { x: crate.x, y: crate.y };
         crate.x += input.dir;
         events.push({ type: 'push', crate: crate.id, from: cFrom, to: { x: crate.x, y: crate.y } });
@@ -140,6 +146,7 @@
     }
 
     if (robotCanEnter(s, tx, ty)) {
+      if (onPartnerHead(s, who, tx, ty)) { events.push({ type: 'blocked', who }); return; }
       r.x = tx;
       events.push({ type: 'move', who, from, to: { x: r.x, y: r.y } });
       if (who === 'tug' && input.pull) {
